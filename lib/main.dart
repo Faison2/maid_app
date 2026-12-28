@@ -5,7 +5,7 @@ import 'data/app_state.dart';
 import 'screens/splash/splash.dart';
 
 /// Change this to your real app name — it is used on the splash and login.
-const String kAppName = 'Maidly';
+const String kAppName = 'Maid Match';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();

@@ -106,29 +106,22 @@ class _SplashScreenState extends State<SplashScreen>
 
   Widget _logo() {
     return Container(
-      width: 120,
-      height: 120,
+      width: 130,
+      height: 130,
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(34),
+        borderRadius: BorderRadius.circular(36),
+        border: Border.all(color: Colors.white.withAlpha(90), width: 2),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withAlpha(60),
+            color: Colors.black.withAlpha(70),
             blurRadius: 30,
             offset: const Offset(0, 14),
           ),
         ],
       ),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Icon(Icons.home_rounded, size: 66, color: AppColors.primary),
-          Positioned(
-            top: 20,
-            right: 20,
-            child: Icon(Icons.auto_awesome, size: 22, color: AppColors.accent),
-          ),
-        ],
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(34),
+        child: Image.asset('assets/images/logo.png', fit: BoxFit.cover),
       ),
     );
   }
@@ -227,9 +220,9 @@ class _SplashScreenState extends State<SplashScreen>
                           kAppName.toUpperCase(),
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 40,
+                            fontSize: 34,
                             fontWeight: FontWeight.w900,
-                            letterSpacing: 6,
+                            letterSpacing: 4,
                           ),
                         ),
                       ),

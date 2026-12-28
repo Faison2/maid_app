@@ -1,4 +1,4 @@
-# Maidly
+# Maid Match
 
 A two-sided marketplace app: **maids** register, browse and apply to jobs;
 **employers** post jobs, review applicants and hire. Both sides chat in-app.
