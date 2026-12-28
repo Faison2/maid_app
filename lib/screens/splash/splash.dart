@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../main.dart';
+import '../../widgets/photo_background.dart';
 import '../../data/app_state.dart';
 import '../home_gate.dart';
 
@@ -95,6 +96,12 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    precacheImage(const AssetImage(PhotoBackground.asset), context);
+  }
+
+  @override
   void dispose() {
     _navTimer?.cancel();
     _intro.dispose();
@@ -170,31 +177,11 @@ class _SplashScreenState extends State<SplashScreen>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        body: Container(
-          width: double.infinity,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                AppColors.primaryLight,
-                AppColors.primary,
-                AppColors.primaryDark,
-              ],
-            ),
-          ),
+        body: PhotoBackground(
+          tint: PhotoTint.even,
           child: Stack(
+            fit: StackFit.expand,
             children: [
-              // Soft decorative blobs
-              const Positioned(top: -80, right: -60, child: _Blob(size: 240)),
-              const Positioned(
-                bottom: -100,
-                left: -80,
-                child: _Blob(size: 300),
-              ),
-              const Positioned(top: 150, left: -40, child: _Blob(size: 90)),
-              const Positioned(bottom: 180, right: -30, child: _Blob(size: 70)),
-
               SafeArea(
                 child: Column(
                   children: [
@@ -280,24 +267,6 @@ class _SplashScreenState extends State<SplashScreen>
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Blob extends StatelessWidget {
-  const _Blob({required this.size});
-
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: Colors.white.withAlpha(14),
       ),
     );
   }

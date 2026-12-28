@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../main.dart';
+import '../../widgets/photo_background.dart';
 import '../../models/user.dart';
 import '../login/login.dart';
 
@@ -22,27 +23,11 @@ class RoleSelectScreen extends StatelessWidget {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        body: Container(
-          width: double.infinity,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                AppColors.primaryLight,
-                AppColors.primary,
-                AppColors.primaryDark,
-              ],
-            ),
-          ),
+        body: PhotoBackground(
+          tint: PhotoTint.bottom,
           child: Stack(
+            fit: StackFit.expand,
             children: [
-              const Positioned(top: -80, right: -60, child: _Blob(size: 240)),
-              const Positioned(
-                bottom: -110,
-                left: -90,
-                child: _Blob(size: 300),
-              ),
               SafeArea(
                 child: LayoutBuilder(
                   builder: (context, constraints) => SingleChildScrollView(
@@ -76,7 +61,7 @@ class RoleSelectScreen extends StatelessWidget {
                                 ),
                               ],
                             ),
-                            const Spacer(),
+                            const Spacer(flex: 5),
                             const SizedBox(height: 32),
                             const Text(
                               'HOW WILL YOU\nUSE MAID MATCH?',
@@ -114,7 +99,7 @@ class RoleSelectScreen extends StatelessWidget {
                                   'Hire trusted, rated help for your home',
                               onTap: () => _choose(context, UserRole.employer),
                             ),
-                            const Spacer(flex: 2),
+                            const Spacer(),
                             const SizedBox(height: 24),
                             Center(
                               child: Text(
@@ -233,24 +218,6 @@ class _RoleOption extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _Blob extends StatelessWidget {
-  const _Blob({required this.size});
-
-  final double size;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: Colors.white.withAlpha(14),
       ),
     );
   }
