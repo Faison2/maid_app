@@ -143,9 +143,25 @@ class AppState extends ChangeNotifier {
       ..password = ''
       ..memberSince = DateTime.now();
     try {
-      await _usersCol.doc(uid).set(user.toMap());
-    } on FirebaseException catch (e) {
-      throw AuthException(_serverMessage(e));
+      // Firestore only completes a write once the server confirms it, so
+      // give up rather than spin forever when there is no connection.
+      await _usersCol
+          .doc(uid)
+          .set(user.toMap())
+          .timeout(const Duration(seconds: 20));
+    } catch (e) {
+      debugPrint('Saving the new profile failed: $e');
+      // Undo the half-made account so the same email can sign up again.
+      try {
+        await _auth.deleteCurrentUser();
+      } catch (_) {
+        await _auth.signOut();
+      }
+      throw AuthException(
+        e is FirebaseException
+            ? _serverMessage(e)
+            : 'Could not reach the server. Check your connection and try again.',
+      );
     }
     _currentUser = user;
     await _startSession(uid);
@@ -169,10 +185,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  static String _serverMessage(FirebaseException e) =>
-      e.code == 'permission-denied'
-      ? 'The server refused the request. Please try again later.'
-      : 'Could not reach the server. Check your connection and try again.';
+  static String _serverMessage(FirebaseException e) => switch (e.code) {
+    'permission-denied' =>
+      'The server refused the request. Please try again later.',
+    'not-found' || 'failed-precondition' =>
+      'The app database is not set up yet. Please try again later.',
+    _ => 'Could not reach the server. Check your connection and try again.',
+  };
 
   // ------------------------------------------------------------- session
 

@@ -23,6 +23,10 @@ abstract class AuthGateway {
   Future<void> signOut();
 
   Future<void> sendPasswordReset(String email);
+
+  /// Removes the account that is signed in now. Used to undo a sign-up whose
+  /// profile could not be saved, so the same email can be used again.
+  Future<void> deleteCurrentUser();
 }
 
 class FirebaseAuthGateway implements AuthGateway {
@@ -70,6 +74,11 @@ class FirebaseAuthGateway implements AuthGateway {
   Future<void> signOut() => _auth.signOut();
 
   @override
+  Future<void> deleteCurrentUser() async {
+    await _auth.currentUser?.delete();
+  }
+
+  @override
   Future<void> sendPasswordReset(String email) async {
     try {
       await _auth.sendPasswordResetEmail(email: email);
@@ -90,6 +99,12 @@ class FirebaseAuthGateway implements AuthGateway {
     'too-many-requests' => 'Too many attempts. Please wait and try again.',
     'network-request-failed' => 'No internet connection. Please try again.',
     'operation-not-allowed' => 'Email sign-in is not enabled for this app yet.',
-    _ => e.message ?? 'Something went wrong. Please try again.',
+    'configuration-not-found' || 'CONFIGURATION_NOT_FOUND' =>
+      'Sign-in is not set up for this app yet. '
+          'Please try again later.',
+    _ =>
+      (e.message ?? '').contains('CONFIGURATION_NOT_FOUND')
+          ? 'Sign-in is not set up for this app yet. Please try again later.'
+          : 'Something went wrong (${e.code}). Please try again.',
   };
 }
