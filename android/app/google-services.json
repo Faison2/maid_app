@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "800229014152",
+    "project_id": "maids-809a0",
+    "storage_bucket": "maids-809a0.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:800229014152:android:8102e08c0f22790214bd3d",
+        "android_client_info": {
+          "package_name": "com.maidmatch.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyARRVtYpxYDdW-jSjlG8JUTCOwoEOKos_k"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

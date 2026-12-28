@@ -1,0 +1,93 @@
+rules_version = '2';
+
+// Maid Match — who may read and write what.
+// Deploy with:  firebase deploy --only firestore:rules
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function changes() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // ---- Profiles: anyone signed in can browse; you only edit your own,
+    // and you cannot award yourself ratings, reviews or verification.
+    match /users/{userId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && userId == uid()
+        && request.resource.data.role in ['maid', 'employer']
+        && request.resource.data.rating == 0
+        && request.resource.data.reviewCount == 0
+        && request.resource.data.completedJobs == 0
+        && request.resource.data.verified == false;
+      allow update: if signedIn() && userId == uid()
+        && !changes().hasAny(['role', 'rating', 'reviewCount',
+                              'completedJobs', 'verified', 'memberSince']);
+      allow delete: if false;
+    }
+
+    // ---- Jobs: posted and managed only by the employer who owns them.
+    match /jobs/{jobId} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.employerId == uid()
+        && get(/databases/$(database)/documents/users/$(uid())).data.role == 'employer';
+      allow update: if signedIn() && resource.data.employerId == uid()
+        && request.resource.data.employerId == uid();
+      allow delete: if signedIn() && resource.data.employerId == uid();
+    }
+
+    // ---- Applications: visible to the maid who applied and the job's employer.
+    match /applications/{appId} {
+      allow read: if signedIn()
+        && (resource.data.maidId == uid() || resource.data.employerId == uid());
+      allow create: if signedIn()
+        && request.resource.data.maidId == uid()
+        && request.resource.data.status == 'pending'
+        && request.resource.data.employerId ==
+           get(/databases/$(database)/documents/jobs/$(request.resource.data.jobId)).data.employerId;
+      // The maid may only withdraw; the employer may only change the status.
+      allow update: if signedIn() && changes().hasOnly(['status']) && (
+        (resource.data.maidId == uid() && request.resource.data.status == 'withdrawn')
+        || (resource.data.employerId == uid()
+            && request.resource.data.status in ['pending', 'shortlisted', 'hired', 'declined'])
+      );
+      allow delete: if signedIn() && resource.data.employerId == uid();
+    }
+
+    // ---- Saved jobs: private to their owner.
+    match /saved/{userId} {
+      allow read, write: if signedIn() && userId == uid();
+    }
+
+    // ---- Chats: only the two participants.
+    match /conversations/{convId} {
+      function isParticipant(data) { return uid() in data.participants; }
+
+      allow read: if signedIn() && isParticipant(resource.data);
+      allow create: if signedIn()
+        && isParticipant(request.resource.data)
+        && request.resource.data.participants ==
+           [request.resource.data.employerId, request.resource.data.maidId]
+        && convId == request.resource.data.employerId + '_' + request.resource.data.maidId;
+      allow update: if signedIn() && isParticipant(resource.data)
+        && request.resource.data.participants == resource.data.participants
+        && request.resource.data.employerId == resource.data.employerId
+        && request.resource.data.maidId == resource.data.maidId;
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function conv() {
+          return getAfter(/databases/$(database)/documents/conversations/$(convId)).data;
+        }
+        allow read: if signedIn() && uid() in
+          get(/databases/$(database)/documents/conversations/$(convId)).data.participants;
+        allow create: if signedIn()
+          && uid() in conv().participants
+          && request.resource.data.senderId == uid();
+        allow update, delete: if false;
+      }
+    }
+  }
+}

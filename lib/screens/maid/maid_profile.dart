@@ -4,7 +4,7 @@ import '../../data/app_state.dart';
 import '../../main.dart';
 import '../../models/application.dart';
 import '../../widgets/ui.dart';
-import '../login/login.dart';
+import '../welcome/role_select.dart';
 import 'edit_maid_profile.dart';
 
 /// The maid's own profile: the card employers see, plus account actions.
@@ -200,7 +200,7 @@ Future<void> _confirmLogout(BuildContext context) async {
   if (confirmed != true || !context.mounted) return;
   state.logOut();
   Navigator.of(context).pushAndRemoveUntil(
-    MaterialPageRoute(builder: (_) => const LoginScreen()),
+    MaterialPageRoute(builder: (_) => const RoleSelectScreen()),
     (route) => false,
   );
 }

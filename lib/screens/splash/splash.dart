@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../main.dart';
-import '../login/login.dart';
+import '../../data/app_state.dart';
+import '../home_gate.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -26,6 +27,8 @@ class _SplashScreenState extends State<SplashScreen>
   late final Animation<double> _taglineFade;
 
   Timer? _navTimer;
+  bool _timerDone = false;
+  bool? _signedIn;
 
   @override
   void initState() {
@@ -65,16 +68,26 @@ class _SplashScreenState extends State<SplashScreen>
     );
 
     _intro.forward();
-    _navTimer = Timer(const Duration(milliseconds: 3400), _goToLogin);
+    _navTimer = Timer(const Duration(milliseconds: 3400), () {
+      _timerDone = true;
+      _goNext();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final signedIn = await AppScope.read(context).restoreSession();
+      _signedIn = signedIn;
+      _goNext();
+    });
   }
 
-  void _goToLogin() {
-    if (!mounted) return;
+  /// Leaves once the animation has played and the saved session is checked.
+  /// [HomeGate] shows login when nobody is signed in.
+  void _goNext() {
+    if (!mounted || !_timerDone || _signedIn == null) return;
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 600),
         pageBuilder: (context, animation, secondaryAnimation) =>
-            const LoginScreen(),
+            const HomeGate(),
         transitionsBuilder: (context, animation, secondaryAnimation, child) =>
             FadeTransition(opacity: animation, child: child),
       ),

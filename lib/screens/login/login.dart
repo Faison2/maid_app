@@ -7,9 +7,13 @@ import '../../models/user.dart';
 import '../../widgets/ui.dart';
 import '../auth/signup.dart';
 import '../home_gate.dart';
+import '../welcome/role_select.dart';
 
+/// Login for the role picked on [RoleSelectScreen].
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, required this.role});
+
+  final UserRole role;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -20,10 +24,8 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailCtrl = TextEditingController();
   final _passwordCtrl = TextEditingController();
 
-  UserRole? _role;
   bool _obscure = true;
   bool _loading = false;
-  bool _showRoleError = false;
 
   @override
   void dispose() {
@@ -32,21 +34,8 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _selectRole(UserRole role) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      _role = role;
-      _showRoleError = false;
-    });
-  }
-
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
-
-    if (_role == null) {
-      setState(() => _showRoleError = true);
-      return;
-    }
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _loading = true);
@@ -55,7 +44,7 @@ class _LoginScreenState extends State<LoginScreen> {
       await AppScope.read(context).logIn(
         email: _emailCtrl.text.trim(),
         password: _passwordCtrl.text,
-        role: _role!,
+        role: widget.role,
       );
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
@@ -102,25 +91,43 @@ class _LoginScreenState extends State<LoginScreen> {
         ],
       ),
     );
+    final address = email.text.trim();
     email.dispose();
-    if (sent == true && mounted) {
+    if (sent != true || !mounted) return;
+    if (!address.contains('@')) {
+      showAppSnack(context, 'Enter the email address on your account.');
+      return;
+    }
+    try {
+      await AppScope.read(context).sendPasswordReset(address);
+      if (!mounted) return;
       showAppSnack(
         context,
         'Reset link sent — check your inbox.',
         success: true,
       );
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      showAppSnack(context, e.message);
     }
   }
 
   void _goToSignUp() {
-    if (_role == null) {
-      setState(() => _showRoleError = true);
-      showAppSnack(context, 'Choose whether you are a maid or an employer.');
-      return;
-    }
     Navigator.of(
       context,
-    ).push(MaterialPageRoute(builder: (_) => SignUpScreen(role: _role!)));
+    ).push(MaterialPageRoute(builder: (_) => SignUpScreen(role: widget.role)));
+  }
+
+  /// Back to the maid / employer choice.
+  void _changeRole() {
+    final nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+    } else {
+      nav.pushReplacement(
+        MaterialPageRoute(builder: (_) => const RoleSelectScreen()),
+      );
+    }
   }
 
   @override
@@ -134,7 +141,7 @@ class _LoginScreenState extends State<LoginScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const _Header(),
+                _Header(role: widget.role, onChangeRole: _changeRole),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 24, 20, 32),
                   child: Form(
@@ -142,55 +149,6 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const _SectionLabel('I AM LOGGING IN AS'),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _RoleCard(
-                                role: UserRole.maid,
-                                selected: _role == UserRole.maid,
-                                onTap: () => _selectRole(UserRole.maid),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: _RoleCard(
-                                role: UserRole.employer,
-                                selected: _role == UserRole.employer,
-                                onTap: () => _selectRole(UserRole.employer),
-                              ),
-                            ),
-                          ],
-                        ),
-                        AnimatedSize(
-                          duration: const Duration(milliseconds: 200),
-                          child: _showRoleError
-                              ? Padding(
-                                  padding: EdgeInsets.only(top: 10),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.error_outline_rounded,
-                                        size: 16,
-                                        color: AppColors.error,
-                                      ),
-                                      SizedBox(width: 6),
-                                      Expanded(
-                                        child: Text(
-                                          'Please choose Maid or Employer to continue',
-                                          style: TextStyle(
-                                            color: AppColors.error,
-                                            fontSize: 13,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                )
-                              : const SizedBox(width: double.infinity),
-                        ),
-                        const SizedBox(height: 26),
                         const _SectionLabel('ACCOUNT DETAILS'),
                         const SizedBox(height: 12),
                         TextFormField(
@@ -199,11 +157,11 @@ class _LoginScreenState extends State<LoginScreen> {
                           textInputAction: TextInputAction.next,
                           autofillHints: const [AutofillHints.email],
                           decoration: const InputDecoration(
-                            hintText: 'Email or phone number',
+                            hintText: 'Email address',
                             prefixIcon: Icon(Icons.person_outline_rounded),
                           ),
                           validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Enter your email or phone number'
+                              ? 'Enter your email address'
                               : null,
                         ),
                         const SizedBox(height: 14),
@@ -253,13 +211,15 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ),
                                   )
                                 : Row(
-                                    key: ValueKey<UserRole?>(_role),
+                                    key: const ValueKey('label'),
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Text(
-                                        _role == null
-                                            ? 'LOG IN'
-                                            : 'LOG IN AS ${_role!.label.toUpperCase()}',
+                                      Flexible(
+                                        child: Text(
+                                          'LOG IN AS ${widget.role.label.toUpperCase()}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
                                       ),
                                       const SizedBox(width: 10),
                                       const Icon(
@@ -271,8 +231,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
                         const SizedBox(height: 24),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
                             const Text(
                               "Don't have an account?",
@@ -298,7 +259,10 @@ class _LoginScreenState extends State<LoginScreen> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header();
+  const _Header({required this.role, required this.onChangeRole});
+
+  final UserRole role;
+  final VoidCallback onChangeRole;
 
   @override
   Widget build(BuildContext context) {
@@ -354,14 +318,17 @@ class _Header extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    const Text(
-                      kAppName,
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 18,
-                        fontWeight: FontWeight.w700,
+                    const Expanded(
+                      child: Text(
+                        kAppName,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
+                    _RoleBadge(role: role, onTap: onChangeRole),
                   ],
                 ),
                 const SizedBox(height: 28),
@@ -376,7 +343,9 @@ class _Header extends StatelessWidget {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Log in to find work or hire trusted help.',
+                  role == UserRole.maid
+                      ? 'Log in to find work near you.'
+                      : 'Log in to hire trusted help.',
                   style: TextStyle(
                     color: Colors.white.withAlpha(200),
                     fontSize: 15,
@@ -460,110 +429,51 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-class _RoleCard extends StatelessWidget {
-  const _RoleCard({
-    required this.role,
-    required this.selected,
-    required this.onTap,
-  });
+/// "Maid · Change" pill in the header; tapping it goes back to the choice.
+class _RoleBadge extends StatelessWidget {
+  const _RoleBadge({required this.role, required this.onTap});
 
   final UserRole role;
-  final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    const duration = Duration(milliseconds: 250);
-
     return Semantics(
       button: true,
-      selected: selected,
-      label: 'Log in as ${role.label}',
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: duration,
-          curve: Curves.easeOutCubic,
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.primary : AppColors.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: selected ? AppColors.primary : AppColors.border,
-              width: 1.2,
+      label: 'Logging in as ${role.label}. Change role',
+      excludeSemantics: true,
+      child: Material(
+        color: Colors.white.withAlpha(34),
+        borderRadius: BorderRadius.circular(30),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(30),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 7, 12, 7),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(role.icon, size: 16, color: Colors.white),
+                const SizedBox(width: 6),
+                Text(
+                  role.label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'Change',
+                  style: TextStyle(
+                    color: AppColors.accent,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
             ),
-            boxShadow: selected
-                ? [
-                    BoxShadow(
-                      color: AppColors.primary.withAlpha(70),
-                      blurRadius: 18,
-                      offset: const Offset(0, 8),
-                    ),
-                  ]
-                : const [],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  AnimatedContainer(
-                    duration: duration,
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? Colors.white.withAlpha(36)
-                          : Colors.white,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(
-                      role.icon,
-                      color: selected ? Colors.white : AppColors.primary,
-                    ),
-                  ),
-                  const Spacer(),
-                  AnimatedScale(
-                    scale: selected ? 1 : 0,
-                    duration: duration,
-                    curve: Curves.easeOutBack,
-                    child: Container(
-                      width: 22,
-                      height: 22,
-                      decoration: const BoxDecoration(
-                        color: Colors.white,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        Icons.check_rounded,
-                        size: 16,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Text(
-                role.label,
-                style: TextStyle(
-                  color: selected ? Colors.white : AppColors.textDark,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                role.blurb,
-                style: TextStyle(
-                  color: selected
-                      ? Colors.white.withAlpha(200)
-                      : AppColors.textMuted,
-                  fontSize: 12.5,
-                  height: 1.3,
-                ),
-              ),
-            ],
           ),
         ),
       ),

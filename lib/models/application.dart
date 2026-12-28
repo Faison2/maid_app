@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'serialization.dart';
+
 /// Lifecycle of a maid's application to a job.
 enum ApplicationStatus { pending, shortlisted, hired, declined, withdrawn }
 
@@ -43,6 +45,7 @@ class JobApplication {
     required this.id,
     required this.jobId,
     required this.maidId,
+    required this.employerId,
     required this.message,
     required this.appliedAt,
     this.proposedRate,
@@ -52,10 +55,39 @@ class JobApplication {
   final String id;
   final String jobId;
   final String maidId;
+
+  /// Owner of the job, copied here so employers can query their applicants.
+  final String employerId;
   String message;
   final DateTime appliedAt;
   double? proposedRate;
   ApplicationStatus status;
+
+  Map<String, dynamic> toMap() => {
+    'jobId': jobId,
+    'maidId': maidId,
+    'employerId': employerId,
+    'message': message,
+    'appliedAt': toTimestamp(appliedAt),
+    'proposedRate': proposedRate,
+    'status': status.name,
+  };
+
+  factory JobApplication.fromMap(String id, Map<String, dynamic> m) =>
+      JobApplication(
+        id: id,
+        jobId: m['jobId'] as String? ?? '',
+        maidId: m['maidId'] as String? ?? '',
+        employerId: m['employerId'] as String? ?? '',
+        message: m['message'] as String? ?? '',
+        appliedAt: fromTimestamp(m['appliedAt']) ?? DateTime.now(),
+        proposedRate: (m['proposedRate'] as num?)?.toDouble(),
+        status: enumByName(
+          ApplicationStatus.values,
+          m['status'],
+          ApplicationStatus.pending,
+        ),
+      );
 
   String get appliedLabel {
     final diff = DateTime.now().difference(appliedAt);

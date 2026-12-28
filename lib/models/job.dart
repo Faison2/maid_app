@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'serialization.dart';
+
 /// Service categories shown on the home grid and used to filter job search.
 enum JobCategory {
   cleaning,
@@ -113,6 +115,47 @@ class Job {
   bool liveIn;
   JobStatus status;
   String? hiredMaidId;
+
+  Map<String, dynamic> toMap() => {
+    'employerId': employerId,
+    'title': title,
+    'category': category.name,
+    'description': description,
+    'city': city,
+    'area': area,
+    'pay': pay,
+    'payType': payType.name,
+    'schedule': schedule,
+    'postedAt': toTimestamp(postedAt),
+    'startDate': toTimestamp(startDate),
+    'requiredSkills': requiredSkills,
+    'liveIn': liveIn,
+    'status': status.name,
+    'hiredMaidId': hiredMaidId,
+  };
+
+  factory Job.fromMap(String id, Map<String, dynamic> m) => Job(
+    id: id,
+    employerId: m['employerId'] as String? ?? '',
+    title: m['title'] as String? ?? '',
+    category: enumByName(
+      JobCategory.values,
+      m['category'],
+      JobCategory.cleaning,
+    ),
+    description: m['description'] as String? ?? '',
+    city: m['city'] as String? ?? '',
+    area: m['area'] as String? ?? '',
+    pay: (m['pay'] as num?)?.toDouble() ?? 0,
+    payType: enumByName(PayType.values, m['payType'], PayType.hourly),
+    schedule: m['schedule'] as String? ?? '',
+    postedAt: fromTimestamp(m['postedAt']) ?? DateTime.now(),
+    startDate: fromTimestamp(m['startDate']),
+    requiredSkills: stringList(m['requiredSkills']),
+    liveIn: m['liveIn'] as bool? ?? false,
+    status: enumByName(JobStatus.values, m['status'], JobStatus.open),
+    hiredMaidId: m['hiredMaidId'] as String?,
+  );
 
   String get location => area.isEmpty ? city : '$area, $city';
 

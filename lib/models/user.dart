@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'serialization.dart';
+
 /// Who is using the app. Drives the whole navigation tree after login.
 enum UserRole { maid, employer }
 
@@ -79,6 +81,49 @@ class AppUser {
   String get experienceLabel => experienceYears <= 0
       ? 'New to the platform'
       : '$experienceYears ${experienceYears == 1 ? 'year' : 'years'} experience';
+
+  /// Firestore shape of `users/{uid}`. The password is never stored here —
+  /// Firebase Auth owns it.
+  Map<String, dynamic> toMap() => {
+    'role': role.name,
+    'name': name,
+    'email': email,
+    'phone': phone,
+    'city': city,
+    'bio': bio,
+    'skills': skills,
+    'languages': languages,
+    'experienceYears': experienceYears,
+    'hourlyRate': hourlyRate,
+    'availability': availability,
+    'rating': rating,
+    'reviewCount': reviewCount,
+    'verified': verified,
+    'completedJobs': completedJobs,
+    'householdType': householdType,
+    'memberSince': toTimestamp(memberSince),
+  };
+
+  factory AppUser.fromMap(String id, Map<String, dynamic> m) => AppUser(
+    id: id,
+    role: enumByName(UserRole.values, m['role'], UserRole.maid),
+    name: m['name'] as String? ?? '',
+    email: m['email'] as String? ?? '',
+    phone: m['phone'] as String? ?? '',
+    city: m['city'] as String? ?? '',
+    bio: m['bio'] as String? ?? '',
+    skills: stringList(m['skills']),
+    languages: stringList(m['languages']),
+    experienceYears: (m['experienceYears'] as num?)?.toInt() ?? 0,
+    hourlyRate: (m['hourlyRate'] as num?)?.toDouble() ?? 0,
+    availability: stringList(m['availability']),
+    rating: (m['rating'] as num?)?.toDouble() ?? 0,
+    reviewCount: (m['reviewCount'] as num?)?.toInt() ?? 0,
+    verified: m['verified'] as bool? ?? false,
+    completedJobs: (m['completedJobs'] as num?)?.toInt() ?? 0,
+    householdType: m['householdType'] as String? ?? '',
+    memberSince: fromTimestamp(m['memberSince']),
+  );
 
   /// Duplicates this user, optionally under a new id.
   AppUser copy({String? id}) => AppUser(

@@ -1,0 +1,44 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "maids-809a0",
+          "appId": "1:800229014152:android:8102e08c0f22790214bd3d",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "ios": {
+        "default": {
+          "projectId": "maids-809a0",
+          "appId": "1:800229014152:ios:f45f9250fb362cc814bd3d",
+          "uploadDebugSymbols": false,
+          "fileOutput": "ios/Runner/GoogleService-Info.plist"
+        }
+      },
+      "macos": {
+        "default": {
+          "projectId": "maids-809a0",
+          "appId": "1:800229014152:ios:f45f9250fb362cc814bd3d",
+          "uploadDebugSymbols": false,
+          "fileOutput": "macos/Runner/GoogleService-Info.plist"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "maids-809a0",
+          "configurations": {
+            "android": "1:800229014152:android:8102e08c0f22790214bd3d",
+            "ios": "1:800229014152:ios:f45f9250fb362cc814bd3d",
+            "macos": "1:800229014152:ios:f45f9250fb362cc814bd3d",
+            "web": "1:800229014152:web:916ea2e4a40e4ea914bd3d"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}

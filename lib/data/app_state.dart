@@ -1,36 +1,67 @@
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/widgets.dart';
 
 import '../models/application.dart';
 import '../models/chat.dart';
 import '../models/job.dart';
 import '../models/user.dart';
+import 'auth_gateway.dart';
 
-/// Thrown by [AppState.logIn] / [AppState.signUp] so screens can show a message.
-class AuthException implements Exception {
-  AuthException(this.message);
-  final String message;
-  @override
-  String toString() => message;
-}
+export 'auth_gateway.dart' show AuthException;
 
-/// In-memory source of truth for the whole app.
+/// Source of truth for the whole app, backed by Firebase.
 ///
-/// Starts completely empty: accounts, jobs, applications and messages only
-/// exist once a user creates them. Every screen reads from here through
-/// [AppScope], so wiring a real backend means swapping these method bodies —
-/// the widget tree stays as is.
+/// Accounts live in Firebase Auth; profiles, jobs, applications, saved jobs
+/// and chats live in Cloud Firestore:
+///
+///   users/{uid}                      profile (no password)
+///   jobs/{jobId}                     posted jobs
+///   applications/{appId}             a maid's application to a job
+///   saved/{uid}                      { jobIds: [...] } bookmarks
+///   conversations/{employer_maid}    one thread per employer/maid pair
+///   conversations/{id}/messages/{id} the messages of that thread
+///
+/// While someone is signed in, live listeners keep local copies of what they
+/// may see, so every getter below stays synchronous and screens rebuild when
+/// anything changes on the server. Writes update the local copy straight
+/// away and are sent to Firestore in the background; Firestore keeps them
+/// queued while the device is offline.
 class AppState extends ChangeNotifier {
-  final List<AppUser> _users = [];
-  final List<Job> _jobs = [];
-  final List<JobApplication> _applications = [];
-  final List<Conversation> _conversations = [];
-  final Set<String> _savedJobIds = {};
+  AppState({AuthGateway? auth, FirebaseFirestore? firestore})
+    : _auth = auth ?? FirebaseAuthGateway(),
+      _db = firestore ?? FirebaseFirestore.instance;
+
+  final AuthGateway _auth;
+  final FirebaseFirestore _db;
+
+  Map<String, AppUser> _users = {};
+  List<Job> _jobs = [];
+  List<JobApplication> _applications = [];
+  List<Conversation> _conversations = [];
+  Set<String> _savedJobIds = {};
+
+  /// Message lists by conversation id. Conversations share these lists, so a
+  /// thread object stays current when its messages change.
+  final Map<String, List<Message>> _messages = {};
+
+  final List<StreamSubscription<Object?>> _subs = [];
+  final Map<String, StreamSubscription<Object?>> _messageSubs = {};
+  final List<Future<void>> _pendingMessageLoads = [];
 
   AppUser? _currentUser;
-  int _idSeed = 0;
 
-  String _nextId(String prefix) =>
-      '${prefix}_${DateTime.now().millisecondsSinceEpoch}_${_idSeed++}';
+  CollectionReference<Map<String, dynamic>> get _usersCol =>
+      _db.collection('users');
+  CollectionReference<Map<String, dynamic>> get _jobsCol =>
+      _db.collection('jobs');
+  CollectionReference<Map<String, dynamic>> get _appsCol =>
+      _db.collection('applications');
+  CollectionReference<Map<String, dynamic>> get _convsCol =>
+      _db.collection('conversations');
+  DocumentReference<Map<String, dynamic>> _savedDoc(String uid) =>
+      _db.collection('saved').doc(uid);
 
   // ---------------------------------------------------------------- auth
 
@@ -44,70 +75,246 @@ class AppState extends ChangeNotifier {
     return user;
   }
 
+  /// Picks up an account that is still signed in on this device.
+  /// Returns true when the user can skip the login screen.
+  Future<bool> restoreSession() async {
+    final uid = _auth.currentUid;
+    if (uid == null) return false;
+    try {
+      final doc = await _usersCol.doc(uid).get();
+      final data = doc.data();
+      if (data == null) {
+        await _auth.signOut();
+        return false;
+      }
+      _currentUser = AppUser.fromMap(uid, data);
+      await _startSession(uid);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint('Could not restore session: $e');
+      return false;
+    }
+  }
+
   Future<AppUser> logIn({
     required String email,
     required String password,
     required UserRole role,
   }) async {
-    await Future<void>.delayed(const Duration(milliseconds: 700));
-    final key = email.trim().toLowerCase();
-    final match = _users.where(
-      (u) => u.email.toLowerCase() == key || u.phone.replaceAll(' ', '') == key,
-    );
-    if (match.isEmpty) {
-      throw AuthException('No account found for "$email". Try signing up.');
+    final address = email.trim();
+    if (!address.contains('@')) {
+      throw AuthException('Log in with the email address on your account.');
     }
-    final user = match.first;
-    if (user.password != password) {
-      throw AuthException('Incorrect password. Please try again.');
+    final uid = await _auth.signIn(email: address, password: password);
+
+    final Map<String, dynamic>? data;
+    try {
+      data = (await _usersCol.doc(uid).get()).data();
+    } on FirebaseException catch (e) {
+      await _auth.signOut();
+      throw AuthException(_serverMessage(e));
     }
+    if (data == null) {
+      await _auth.signOut();
+      throw AuthException(
+        'This account has no Maid Match profile. Please sign up again.',
+      );
+    }
+    final user = AppUser.fromMap(uid, data);
     if (user.role != role) {
+      await _auth.signOut();
       throw AuthException(
         'That account is registered as a ${user.role.label.toLowerCase()}. '
         'Switch the role above to continue.',
       );
     }
     _currentUser = user;
+    await _startSession(uid);
     notifyListeners();
     return user;
   }
 
   Future<AppUser> signUp(AppUser draft) async {
-    await Future<void>.delayed(const Duration(milliseconds: 900));
-    final key = draft.email.trim().toLowerCase();
-    if (_users.any((u) => u.email.toLowerCase() == key)) {
-      throw AuthException('An account with that email already exists.');
-    }
-    final user = draft.copy(id: _nextId(draft.isMaid ? 'maid' : 'emp'))
-      ..email = draft.email.trim()
+    final email = draft.email.trim();
+    final uid = await _auth.signUp(email: email, password: draft.password);
+    final user = draft.copy(id: uid)
+      ..email = email
+      ..password = ''
       ..memberSince = DateTime.now();
-    _users.add(user);
+    try {
+      await _usersCol.doc(uid).set(user.toMap());
+    } on FirebaseException catch (e) {
+      throw AuthException(_serverMessage(e));
+    }
     _currentUser = user;
+    await _startSession(uid);
     notifyListeners();
     return user;
   }
 
+  Future<void> sendPasswordReset(String email) =>
+      _auth.sendPasswordReset(email.trim());
+
   void logOut() {
+    _stopSession();
     _currentUser = null;
+    unawaited(_auth.signOut());
     notifyListeners();
   }
 
   void updateProfile(void Function(AppUser user) edit) {
     edit(me);
+    _send(_usersCol.doc(me.id).set(me.toMap(), SetOptions(merge: true)));
     notifyListeners();
+  }
+
+  static String _serverMessage(FirebaseException e) =>
+      e.code == 'permission-denied'
+      ? 'The server refused the request. Please try again later.'
+      : 'Could not reach the server. Check your connection and try again.';
+
+  // ------------------------------------------------------------- session
+
+  /// Starts the live listeners for [uid] and waits for their first results.
+  Future<void> _startSession(String uid) async {
+    _stopSession();
+    final isMaid = _currentUser?.isMaid ?? true;
+
+    await Future.wait([
+      _listen(_usersCol.snapshots(), (snap) {
+        _users = {
+          for (final d in snap.docs) d.id: AppUser.fromMap(d.id, d.data()),
+        };
+        final mine = _users[uid];
+        if (mine != null) _currentUser = mine;
+      }),
+      _listen(_jobsCol.snapshots(), (snap) {
+        _jobs = [for (final d in snap.docs) Job.fromMap(d.id, d.data())];
+      }),
+      _listen(
+        _appsCol
+            .where(isMaid ? 'maidId' : 'employerId', isEqualTo: uid)
+            .snapshots(),
+        (snap) {
+          _applications = [
+            for (final d in snap.docs) JobApplication.fromMap(d.id, d.data()),
+          ];
+        },
+      ),
+      _listen(_savedDoc(uid).snapshots(), (doc) {
+        _savedJobIds = Set<String>.from(
+          (doc.data()?['jobIds'] as List?)?.cast<String>() ?? const [],
+        );
+      }),
+      _listen(
+        _convsCol.where('participants', arrayContains: uid).snapshots(),
+        _onConversations,
+      ),
+    ]);
+    // Also wait for the messages of the threads that just arrived.
+    await Future.wait(List.of(_pendingMessageLoads));
+    _pendingMessageLoads.clear();
+  }
+
+  void _onConversations(QuerySnapshot<Map<String, dynamic>> snap) {
+    final ids = <String>{};
+    _conversations = [
+      for (final d in snap.docs)
+        Conversation.fromMap(
+          d.id,
+          d.data(),
+          _messages.putIfAbsent(d.id, () => <Message>[]),
+        ),
+    ];
+    for (final c in _conversations) {
+      ids.add(c.id);
+      if (!_messageSubs.containsKey(c.id)) _listenToMessages(c.id);
+    }
+    for (final gone in _messageSubs.keys.toSet().difference(ids)) {
+      _messageSubs.remove(gone)?.cancel();
+    }
+  }
+
+  void _listenToMessages(String convId) {
+    final first = Completer<void>();
+    _messageSubs[convId] = _convsCol
+        .doc(convId)
+        .collection('messages')
+        .orderBy('sentAt')
+        .snapshots()
+        .listen(
+          (snap) {
+            _messages.putIfAbsent(convId, () => <Message>[])
+              ..clear()
+              ..addAll(snap.docs.map((d) => Message.fromMap(d.id, d.data())));
+            if (!first.isCompleted) first.complete();
+            notifyListeners();
+          },
+          onError: (Object e) {
+            debugPrint('Messages listener ($convId) failed: $e');
+            if (!first.isCompleted) first.complete();
+          },
+        );
+    _pendingMessageLoads.add(first.future);
+  }
+
+  /// Subscribes to [stream]; the future completes on its first result.
+  Future<void> _listen<T>(Stream<T> stream, void Function(T) onData) {
+    final first = Completer<void>();
+    _subs.add(
+      stream.listen(
+        (value) {
+          onData(value);
+          if (!first.isCompleted) first.complete();
+          notifyListeners();
+        },
+        onError: (Object e) {
+          debugPrint('Firestore listener failed: $e');
+          if (!first.isCompleted) first.complete();
+        },
+      ),
+    );
+    return first.future;
+  }
+
+  void _stopSession() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    for (final s in _messageSubs.values) {
+      s.cancel();
+    }
+    _subs.clear();
+    _messageSubs.clear();
+    _pendingMessageLoads.clear();
+    _users = {};
+    _jobs = [];
+    _applications = [];
+    _conversations = [];
+    _savedJobIds = {};
+    _messages.clear();
+  }
+
+  /// Sends a write in the background; the local copy is already updated.
+  void _send(Future<void> write) {
+    unawaited(
+      write.catchError((Object e) => debugPrint('Firestore write failed: $e')),
+    );
+  }
+
+  @override
+  void dispose() {
+    _stopSession();
+    super.dispose();
   }
 
   // --------------------------------------------------------------- users
 
-  AppUser? userById(String id) {
-    for (final u in _users) {
-      if (u.id == id) return u;
-    }
-    return null;
-  }
+  AppUser? userById(String id) => _users[id];
 
   List<AppUser> get maids =>
-      _users.where((u) => u.role == UserRole.maid).toList();
+      _users.values.where((u) => u.role == UserRole.maid).toList();
 
   /// Maids sorted by rating, optionally filtered by name/skill text.
   List<AppUser> searchMaids({String query = '', JobCategory? category}) {
@@ -133,7 +340,7 @@ class AppState extends ChangeNotifier {
   // ---------------------------------------------------------------- jobs
 
   List<Job> get allJobs => List<Job>.unmodifiable(
-    _jobs..sort((a, b) => b.postedAt.compareTo(a.postedAt)),
+    List<Job>.of(_jobs)..sort((a, b) => b.postedAt.compareTo(a.postedAt)),
   );
 
   List<Job> get openJobs =>
@@ -175,8 +382,9 @@ class AppState extends ChangeNotifier {
     List<String> requiredSkills = const [],
     bool liveIn = false,
   }) {
+    final ref = _jobsCol.doc();
     final job = Job(
-      id: _nextId('job'),
+      id: ref.id,
       employerId: me.id,
       title: title,
       category: category,
@@ -192,23 +400,31 @@ class AppState extends ChangeNotifier {
       liveIn: liveIn,
     );
     _jobs.add(job);
+    _send(ref.set(job.toMap()));
     notifyListeners();
     return job;
   }
 
   void updateJob(Job job, void Function(Job job) edit) {
     edit(job);
+    _send(_jobsCol.doc(job.id).set(job.toMap()));
     notifyListeners();
   }
 
   void setJobStatus(Job job, JobStatus status) {
     job.status = status;
+    _send(_jobsCol.doc(job.id).update({'status': status.name}));
     notifyListeners();
   }
 
   void deleteJob(Job job) {
+    final batch = _db.batch()..delete(_jobsCol.doc(job.id));
+    for (final a in _applications.where((a) => a.jobId == job.id)) {
+      batch.delete(_appsCol.doc(a.id));
+    }
     _jobs.removeWhere((j) => j.id == job.id);
     _applications.removeWhere((a) => a.jobId == job.id);
+    _send(batch.commit());
     notifyListeners();
   }
 
@@ -221,6 +437,7 @@ class AppState extends ChangeNotifier {
 
   void toggleSaved(String jobId) {
     if (!_savedJobIds.remove(jobId)) _savedJobIds.add(jobId);
+    _send(_savedDoc(me.id).set({'jobIds': _savedJobIds.toList()}));
     notifyListeners();
   }
 
@@ -260,48 +477,46 @@ class AppState extends ChangeNotifier {
     required String message,
     double? proposedRate,
   }) async {
-    await Future<void>.delayed(const Duration(milliseconds: 600));
+    final ref = _appsCol.doc();
     final application = JobApplication(
-      id: _nextId('app'),
+      id: ref.id,
       jobId: job.id,
       maidId: me.id,
+      employerId: job.employerId,
       message: message,
       appliedAt: DateTime.now(),
       proposedRate: proposedRate,
     );
     _applications.add(application);
+    final batch = _db.batch()..set(ref, application.toMap());
 
     // Open a thread with the employer so both sides can talk immediately.
     final conv = _ensureConversation(
+      batch,
       employerId: job.employerId,
       maidId: me.id,
       jobId: job.id,
     );
-    conv.messages.add(
-      Message(
-        id: _nextId('m'),
-        senderId: me.id,
-        text: '${me.name} applied to "${job.title}"',
-        sentAt: DateTime.now(),
-        isSystem: true,
-      ),
+    _addMessage(
+      batch,
+      conv,
+      '${me.name} applied to "${job.title}"',
+      isSystem: true,
     );
-    if (message.trim().isNotEmpty) {
-      conv.messages.add(
-        Message(
-          id: _nextId('m'),
-          senderId: me.id,
-          text: message.trim(),
-          sentAt: DateTime.now(),
-        ),
-      );
-    }
+    if (message.trim().isNotEmpty) _addMessage(batch, conv, message.trim());
+
+    _send(batch.commit());
     notifyListeners();
     return application;
   }
 
   void withdrawApplication(JobApplication application) {
     application.status = ApplicationStatus.withdrawn;
+    _send(
+      _appsCol.doc(application.id).update({
+        'status': ApplicationStatus.withdrawn.name,
+      }),
+    );
     notifyListeners();
   }
 
@@ -311,38 +526,49 @@ class AppState extends ChangeNotifier {
     JobApplication application,
     ApplicationStatus status,
   ) {
+    final batch = _db.batch();
     application.status = status;
+    batch.update(_appsCol.doc(application.id), {'status': status.name});
+
     final job = jobById(application.jobId);
     if (status == ApplicationStatus.hired && job != null) {
       job.status = JobStatus.filled;
       job.hiredMaidId = application.maidId;
+      batch.update(_jobsCol.doc(job.id), {
+        'status': JobStatus.filled.name,
+        'hiredMaidId': application.maidId,
+      });
       for (final other in applicationsForJob(job.id)) {
         if (other.id != application.id &&
-            other.status != ApplicationStatus.withdrawn) {
+            other.status != ApplicationStatus.withdrawn &&
+            other.status != ApplicationStatus.declined) {
           other.status = ApplicationStatus.declined;
+          batch.update(_appsCol.doc(other.id), {
+            'status': ApplicationStatus.declined.name,
+          });
         }
       }
       final conv = _ensureConversation(
+        batch,
         employerId: job.employerId,
         maidId: application.maidId,
         jobId: job.id,
       );
-      conv.messages.add(
-        Message(
-          id: _nextId('m'),
-          senderId: job.employerId,
-          text: 'You were hired for "${job.title}" 🎉',
-          sentAt: DateTime.now(),
-          isSystem: true,
-        ),
+      _addMessage(
+        batch,
+        conv,
+        'You were hired for "${job.title}" 🎉',
+        isSystem: true,
       );
     }
+    _send(batch.commit());
     notifyListeners();
   }
 
   // ---------------------------------------------------------------- chat
 
   List<Conversation> get myConversations {
+    if (_currentUser == null) return const [];
     final id = me.id;
     return _conversations
         .where((c) => c.employerId == id || c.maidId == id)
@@ -352,32 +578,77 @@ class AppState extends ChangeNotifier {
 
   int get unreadCount => _currentUser == null
       ? 0
-      : myConversations.fold(0, (sum, c) => sum + c.unreadFor(me.id));
+      : myConversations.fold(0, (total, c) => total + c.unreadFor(me.id));
 
-  Conversation _ensureConversation({
+  /// Finds the thread for this pair, creating it locally and in [batch] if
+  /// it does not exist yet.
+  Conversation _ensureConversation(
+    WriteBatch batch, {
     required String employerId,
     required String maidId,
     String? jobId,
   }) {
+    final id = Conversation.idFor(employerId, maidId);
     for (final c in _conversations) {
-      if (c.employerId == employerId && c.maidId == maidId) return c;
+      if (c.id == id) return c;
     }
     final conv = Conversation(
-      id: _nextId('conv'),
+      id: id,
       employerId: employerId,
       maidId: maidId,
       jobId: jobId,
-      messages: [],
+      messages: _messages.putIfAbsent(id, () => <Message>[]),
     );
     _conversations.add(conv);
+    batch.set(_convsCol.doc(id), {
+      'employerId': employerId,
+      'maidId': maidId,
+      'participants': [employerId, maidId],
+      if (jobId != null) 'jobId': jobId,
+    }, SetOptions(merge: true));
     return conv;
+  }
+
+  void _addMessage(
+    WriteBatch batch,
+    Conversation conv,
+    String text, {
+    bool isSystem = false,
+  }) {
+    final ref = _convsCol.doc(conv.id).collection('messages').doc();
+    final now = DateTime.now();
+    final message = Message(
+      id: ref.id,
+      senderId: me.id,
+      text: text,
+      sentAt: now,
+      isSystem: isSystem,
+    );
+    conv.messages.add(message);
+    conv.lastMessageAt = now;
+    batch.set(ref, message.toMap());
+    batch.set(_convsCol.doc(conv.id), {
+      'lastMessageAt': Timestamp.fromDate(now),
+    }, SetOptions(merge: true));
   }
 
   /// Opens (or creates) the thread between the signed-in user and [otherId].
   Conversation conversationWith(String otherId, {String? jobId}) {
+    final batch = _db.batch();
     final conv = me.isMaid
-        ? _ensureConversation(employerId: otherId, maidId: me.id, jobId: jobId)
-        : _ensureConversation(employerId: me.id, maidId: otherId, jobId: jobId);
+        ? _ensureConversation(
+            batch,
+            employerId: otherId,
+            maidId: me.id,
+            jobId: jobId,
+          )
+        : _ensureConversation(
+            batch,
+            employerId: me.id,
+            maidId: otherId,
+            jobId: jobId,
+          );
+    _send(batch.commit());
     notifyListeners();
     return conv;
   }
@@ -385,19 +656,21 @@ class AppState extends ChangeNotifier {
   void sendMessage(Conversation conv, String text) {
     final body = text.trim();
     if (body.isEmpty) return;
-    conv.messages.add(
-      Message(
-        id: _nextId('m'),
-        senderId: me.id,
-        text: body,
-        sentAt: DateTime.now(),
-      ),
-    );
+    final batch = _db.batch();
+    _addMessage(batch, conv, body);
+    _send(batch.commit());
     notifyListeners();
   }
 
   void markRead(Conversation conv) {
-    conv.markReadFor(me.id);
+    if (conv.unreadFor(me.id) == 0) return;
+    final now = DateTime.now();
+    conv.lastRead[me.id] = now;
+    _send(
+      _convsCol.doc(conv.id).set({
+        'lastRead': {me.id: Timestamp.fromDate(now)},
+      }, SetOptions(merge: true)),
+    );
     notifyListeners();
   }
 }

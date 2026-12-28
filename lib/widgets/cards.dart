@@ -132,14 +132,19 @@ class JobListCard extends StatelessWidget {
               Pill(label: job.category.label, dense: true),
               const SizedBox(width: 6),
               if (job.liveIn) const Pill(label: 'Live-in', dense: true),
-              const Spacer(),
-              Text(
-                employer == null
-                    ? job.postedLabel
-                    : '${employer!.name} · ${job.postedLabel}',
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: AppColors.textMuted,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  employer == null
+                      ? job.postedLabel
+                      : '${employer!.name} · ${job.postedLabel}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.textMuted,
+                  ),
                 ),
               ),
             ],

@@ -1,4 +1,6 @@
-/// One message inside a conversation.
+import 'serialization.dart';
+
+/// One message inside a conversation (`conversations/{id}/messages/{id}`).
 class Message {
   Message({
     required this.id,
@@ -21,6 +23,21 @@ class Message {
     final m = sentAt.minute.toString().padLeft(2, '0');
     return '$h:$m ${sentAt.hour >= 12 ? 'PM' : 'AM'}';
   }
+
+  Map<String, dynamic> toMap() => {
+    'senderId': senderId,
+    'text': text,
+    'sentAt': toTimestamp(sentAt),
+    'isSystem': isSystem,
+  };
+
+  factory Message.fromMap(String id, Map<String, dynamic> m) => Message(
+    id: id,
+    senderId: m['senderId'] as String? ?? '',
+    text: m['text'] as String? ?? '',
+    sentAt: fromTimestamp(m['sentAt']) ?? DateTime.now(),
+    isSystem: m['isSystem'] as bool? ?? false,
+  );
 }
 
 /// A one-to-one thread between an employer and a maid, optionally tied to a job.
@@ -31,7 +48,13 @@ class Conversation {
     required this.maidId,
     required this.messages,
     this.jobId,
-  });
+    this.lastMessageAt,
+    Map<String, DateTime>? lastRead,
+  }) : lastRead = lastRead ?? <String, DateTime>{};
+
+  /// One thread per employer/maid pair, so the id is derived from both.
+  static String idFor(String employerId, String maidId) =>
+      '${employerId}_$maidId';
 
   final String id;
   final String employerId;
@@ -39,21 +62,62 @@ class Conversation {
   final String? jobId;
   final List<Message> messages;
 
+  /// Time of the newest message, kept on the thread so lists sort before
+  /// the messages themselves have loaded.
+  DateTime? lastMessageAt;
+
+  /// When each participant last opened the thread.
+  final Map<String, DateTime> lastRead;
+
   Message? get lastMessage => messages.isEmpty ? null : messages.last;
 
-  DateTime get updatedAt => lastMessage?.sentAt ?? DateTime(2000);
+  DateTime get updatedAt =>
+      lastMessage?.sentAt ?? lastMessageAt ?? DateTime(2000);
 
   String otherPartyId(String myId) => myId == employerId ? maidId : employerId;
 
-  int unreadFor(String myId) => messages
-      .where((m) => m.senderId != myId && !m.isSystem && !_read.contains(m.id))
-      .length;
+  int unreadFor(String myId) {
+    final seen = lastRead[myId];
+    return messages
+        .where(
+          (m) =>
+              m.senderId != myId &&
+              !m.isSystem &&
+              (seen == null || m.sentAt.isAfter(seen)),
+        )
+        .length;
+  }
 
-  final Set<String> _read = <String>{};
+  Map<String, dynamic> toMap() => {
+    'employerId': employerId,
+    'maidId': maidId,
+    'participants': [employerId, maidId],
+    'jobId': jobId,
+    'lastMessageAt': toTimestamp(lastMessageAt),
+    'lastRead': lastRead.map((k, v) => MapEntry(k, toTimestamp(v))),
+  };
 
-  void markReadFor(String myId) {
-    for (final m in messages) {
-      if (m.senderId != myId) _read.add(m.id);
+  factory Conversation.fromMap(
+    String id,
+    Map<String, dynamic> m,
+    List<Message> messages,
+  ) {
+    final read = <String, DateTime>{};
+    final raw = m['lastRead'];
+    if (raw is Map) {
+      raw.forEach((k, v) {
+        final t = fromTimestamp(v);
+        if (t != null) read[k.toString()] = t;
+      });
     }
+    return Conversation(
+      id: id,
+      employerId: m['employerId'] as String? ?? '',
+      maidId: m['maidId'] as String? ?? '',
+      jobId: m['jobId'] as String?,
+      lastMessageAt: fromTimestamp(m['lastMessageAt']),
+      lastRead: read,
+      messages: messages,
+    );
   }
 }

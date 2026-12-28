@@ -4,7 +4,7 @@ import '../../data/app_state.dart';
 import '../../main.dart';
 import '../../models/job.dart';
 import '../../widgets/ui.dart';
-import '../login/login.dart';
+import '../welcome/role_select.dart';
 import 'post_job.dart';
 
 /// The employer's own account page.
@@ -269,7 +269,7 @@ class EmployerProfileScreen extends StatelessWidget {
     if (confirmed != true || !context.mounted) return;
     state.logOut();
     Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const LoginScreen()),
+      MaterialPageRoute(builder: (_) => const RoleSelectScreen()),
       (route) => false,
     );
   }
