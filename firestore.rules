@@ -56,6 +56,17 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.employerId == uid();
     }
 
+    // ---- Profile photos: everyone signed in can see them; only the owner
+    // can change theirs, as a single image of at most 700 KB.
+    match /photos/{userId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && userId == uid()
+        && request.resource.data.keys().hasOnly(['image', 'updatedAt'])
+        && request.resource.data.image is bytes
+        && request.resource.data.image.size() <= 700 * 1024;
+      allow delete: if signedIn() && userId == uid();
+    }
+
     // ---- Saved jobs: private to their owner.
     match /saved/{userId} {
       allow read, write: if signedIn() && userId == uid();

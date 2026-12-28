@@ -40,6 +40,7 @@ class AppUser {
     this.completedJobs = 0,
     this.householdType = '',
     this.memberSince,
+    this.photoVersion,
   });
 
   final String id;
@@ -66,6 +67,12 @@ class AppUser {
   String householdType;
 
   DateTime? memberSince;
+
+  /// Set when the user has a profile photo (stored in `photos/{uid}`); it
+  /// changes on every upload so screens know to reload the image.
+  int? photoVersion;
+
+  bool get hasPhoto => photoVersion != null;
 
   bool get isMaid => role == UserRole.maid;
 
@@ -102,6 +109,7 @@ class AppUser {
     'completedJobs': completedJobs,
     'householdType': householdType,
     'memberSince': toTimestamp(memberSince),
+    'photoVersion': photoVersion,
   };
 
   factory AppUser.fromMap(String id, Map<String, dynamic> m) => AppUser(
@@ -123,6 +131,7 @@ class AppUser {
     completedJobs: (m['completedJobs'] as num?)?.toInt() ?? 0,
     householdType: m['householdType'] as String? ?? '',
     memberSince: fromTimestamp(m['memberSince']),
+    photoVersion: (m['photoVersion'] as num?)?.toInt(),
   );
 
   /// Duplicates this user, optionally under a new id.
@@ -146,5 +155,6 @@ class AppUser {
     completedJobs: completedJobs,
     householdType: householdType,
     memberSince: memberSince,
+    photoVersion: photoVersion,
   );
 }

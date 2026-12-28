@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/app_state.dart';
 import '../main.dart';
 import '../models/job.dart';
 import '../models/user.dart';
@@ -29,6 +30,7 @@ class AppAvatar extends StatelessWidget {
       [Color(0xFF8E7CC3), Color(0xFF5C4B9E)],
       [Color(0xFF6BA84F), Color(0xFF3F7230)],
     ][hue];
+    final photo = AppScope.maybeOf(context)?.photoFor(user);
 
     return GestureDetector(
       onTap: onTap,
@@ -47,14 +49,24 @@ class AppAvatar extends StatelessWidget {
               : null,
         ),
         alignment: Alignment.center,
-        child: Text(
-          user.initials,
-          style: TextStyle(
-            color: Colors.white,
-            fontWeight: FontWeight.w700,
-            fontSize: size * 0.36,
-          ),
-        ),
+        clipBehavior: Clip.antiAlias,
+        child: photo != null
+            ? Image.memory(
+                photo,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                cacheWidth: (size * 3).round(),
+              )
+            : Text(
+                user.initials,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                  fontSize: size * 0.36,
+                ),
+              ),
       ),
     );
   }
@@ -896,4 +908,35 @@ class Options {
     'Shared apartment',
     'Office / company',
   ];
+}
+
+/// Disposes [controllers] when this widget leaves the tree. Wrap the content
+/// of a sheet or dialog with it instead of disposing right after
+/// `await showModalBottomSheet(...)`: that future completes when the closing
+/// animation starts, while the fields still use the controllers.
+class DisposeWhenGone extends StatefulWidget {
+  const DisposeWhenGone({
+    super.key,
+    required this.controllers,
+    required this.child,
+  });
+
+  final List<ChangeNotifier> controllers;
+  final Widget child;
+
+  @override
+  State<DisposeWhenGone> createState() => _DisposeWhenGoneState();
+}
+
+class _DisposeWhenGoneState extends State<DisposeWhenGone> {
+  @override
+  void dispose() {
+    for (final c in widget.controllers) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

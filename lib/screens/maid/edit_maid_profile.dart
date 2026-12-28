@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/app_state.dart';
+import '../../widgets/profile_photo.dart';
 import '../../widgets/ui.dart';
 
 /// Lets a maid keep the profile employers see up to date.
@@ -83,6 +84,14 @@ class _EditMaidProfileScreenState extends State<EditMaidProfileScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              const Center(
+                child: EditableProfilePhoto(
+                  size: 96,
+                  border: false,
+                  showHint: true,
+                ),
+              ),
+              const SizedBox(height: 12),
               const FieldLabel('Full name'),
               TextFormField(
                 controller: _name,

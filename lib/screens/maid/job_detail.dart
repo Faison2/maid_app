@@ -281,132 +281,148 @@ class _ApplyBar extends StatelessWidget {
 
 /// Bottom sheet where the maid writes her pitch and optional rate.
 Future<void> _openApplySheet(BuildContext context, Job job) async {
-  final state = AppScope.read(context);
-  final messageCtrl = TextEditingController(
-    text:
-        'Hello, I am interested in "${job.title}". I am available for the schedule '
-        'you listed and can start right away.',
-  );
-  final rateCtrl = TextEditingController(
-    text: state.me.hourlyRate > 0 ? state.me.hourlyRate.toStringAsFixed(0) : '',
-  );
-  var sending = false;
-
-  await showModalBottomSheet<void>(
+  final sent = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.white,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
     ),
-    builder: (sheetContext) {
-      return StatefulBuilder(
-        builder: (sheetContext, setSheetState) {
-          return Padding(
-            padding: EdgeInsets.only(
-              left: 20,
-              right: 20,
-              top: 18,
-              bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 20,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: AppColors.border,
-                      borderRadius: BorderRadius.circular(4),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  'Apply to ${job.title}',
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textDark,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Introduce yourself — employers read this first.',
-                  style: TextStyle(fontSize: 13.5, color: AppColors.textMuted),
-                ),
-                const SizedBox(height: 18),
-                TextField(
-                  controller: messageCtrl,
-                  maxLines: 5,
-                  maxLength: 400,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    hintText: 'Why are you a good fit for this job?',
-                  ),
-                ),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: rateCtrl,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  decoration: InputDecoration(
-                    labelText: 'Your rate (optional)',
-                    prefixText: '\$ ',
-                    suffixText: job.payType.label,
-                    prefixIcon: const Icon(Icons.payments_outlined),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                ElevatedButton(
-                  onPressed: sending
-                      ? null
-                      : () async {
-                          if (messageCtrl.text.trim().length < 10) {
-                            showAppSnack(
-                              sheetContext,
-                              'Write a short message so the employer knows you.',
-                            );
-                            return;
-                          }
-                          setSheetState(() => sending = true);
-                          await state.applyToJob(
-                            job: job,
-                            message: messageCtrl.text.trim(),
-                            proposedRate: double.tryParse(rateCtrl.text.trim()),
-                          );
-                          if (!sheetContext.mounted) return;
-                          Navigator.of(sheetContext).pop();
-                          showAppSnack(
-                            context,
-                            'Application sent to the employer.',
-                            success: true,
-                          );
-                        },
-                  child: sending
-                      ? const SizedBox(
-                          height: 22,
-                          width: 22,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2.4,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Text('SEND APPLICATION'),
-                ),
-              ],
-            ),
-          );
-        },
-      );
-    },
+    builder: (_) => _ApplySheet(job: job),
   );
+  if (sent == true && context.mounted) {
+    showAppSnack(context, 'Application sent to the employer.', success: true);
+  }
+}
 
-  messageCtrl.dispose();
-  rateCtrl.dispose();
+/// The apply form. It owns its text controllers, so they are disposed only
+/// after the sheet's closing animation has finished with them.
+class _ApplySheet extends StatefulWidget {
+  const _ApplySheet({required this.job});
+
+  final Job job;
+
+  @override
+  State<_ApplySheet> createState() => _ApplySheetState();
+}
+
+class _ApplySheetState extends State<_ApplySheet> {
+  late final TextEditingController _message = TextEditingController(
+    text:
+        'Hello, I am interested in "${widget.job.title}". I am available for '
+        'the schedule you listed and can start right away.',
+  );
+  late final TextEditingController _rate = TextEditingController(
+    text: () {
+      final rate = AppScope.read(context).currentUser?.hourlyRate ?? 0;
+      return rate > 0 ? rate.toStringAsFixed(0) : '';
+    }(),
+  );
+  bool _sending = false;
+
+  Job get job => widget.job;
+
+  @override
+  void dispose() {
+    _message.dispose();
+    _rate.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 20,
+        right: 20,
+        top: 18,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 42,
+              height: 4,
+              decoration: BoxDecoration(
+                color: AppColors.border,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Text(
+            'Apply to ${job.title}',
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: AppColors.textDark,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Introduce yourself — employers read this first.',
+            style: TextStyle(fontSize: 13.5, color: AppColors.textMuted),
+          ),
+          const SizedBox(height: 18),
+          TextField(
+            controller: _message,
+            maxLines: 5,
+            maxLength: 400,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              hintText: 'Why are you a good fit for this job?',
+            ),
+          ),
+          const SizedBox(height: 4),
+          TextField(
+            controller: _rate,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              labelText: 'Your rate (optional)',
+              prefixText: '\$ ',
+              suffixText: job.payType.label,
+              prefixIcon: const Icon(Icons.payments_outlined),
+            ),
+          ),
+          const SizedBox(height: 20),
+          ElevatedButton(
+            onPressed: _sending
+                ? null
+                : () async {
+                    if (_message.text.trim().length < 10) {
+                      showAppSnack(
+                        context,
+                        'Write a short message so the employer knows you.',
+                      );
+                      return;
+                    }
+                    setState(() => _sending = true);
+                    await AppScope.read(context).applyToJob(
+                      job: job,
+                      message: _message.text.trim(),
+                      proposedRate: double.tryParse(_rate.text.trim()),
+                    );
+                    if (!context.mounted) return;
+                    Navigator.of(context).pop(true);
+                  },
+            child: _sending
+                ? const SizedBox(
+                    height: 22,
+                    width: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.4,
+                      color: Colors.white,
+                    ),
+                  )
+                : const Text('SEND APPLICATION'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ApplicationStatusCard extends StatelessWidget {

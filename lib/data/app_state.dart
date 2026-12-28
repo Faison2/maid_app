@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/widgets.dart';
@@ -20,6 +21,7 @@ export 'auth_gateway.dart' show AuthException;
 ///   jobs/{jobId}                     posted jobs
 ///   applications/{appId}             a maid's application to a job
 ///   saved/{uid}                      { jobIds: [...] } bookmarks
+///   photos/{uid}                     { image: JPEG bytes } profile photo
 ///   conversations/{employer_maid}    one thread per employer/maid pair
 ///   conversations/{id}/messages/{id} the messages of that thread
 ///
@@ -62,6 +64,12 @@ class AppState extends ChangeNotifier {
       _db.collection('conversations');
   DocumentReference<Map<String, dynamic>> _savedDoc(String uid) =>
       _db.collection('saved').doc(uid);
+  DocumentReference<Map<String, dynamic>> _photoDoc(String uid) =>
+      _db.collection('photos').doc(uid);
+
+  /// Loaded profile photos by `uid@version`, and loads in flight.
+  final Map<String, Uint8List> _photos = {};
+  final Set<String> _photoLoads = {};
 
   // ---------------------------------------------------------------- auth
 
@@ -313,6 +321,8 @@ class AppState extends ChangeNotifier {
     _conversations = [];
     _savedJobIds = {};
     _messages.clear();
+    _photos.clear();
+    _photoLoads.clear();
   }
 
   /// Sends a write in the background; the local copy is already updated.
@@ -326,6 +336,70 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _stopSession();
     super.dispose();
+  }
+
+  // -------------------------------------------------------------- photos
+
+  /// Largest photo accepted, comfortably under Firestore's 1 MiB document cap.
+  static const int maxPhotoBytes = 700 * 1024;
+
+  /// The user's profile photo if it is loaded; otherwise starts loading it
+  /// and returns null (listeners rebuild once it arrives).
+  Uint8List? photoFor(AppUser user) {
+    final version = user.photoVersion;
+    if (version == null) return null;
+    final key = '${user.id}@$version';
+    final cached = _photos[key];
+    if (cached != null || !_photoLoads.add(key)) return cached;
+    unawaited(() async {
+      try {
+        final data = (await _photoDoc(user.id).get()).data();
+        final image = data?['image'];
+        if (image is Blob) {
+          _photos[key] = image.bytes;
+          notifyListeners();
+        }
+      } catch (e) {
+        debugPrint('Loading photo for ${user.id} failed: $e');
+        _photoLoads.remove(key); // allow a retry on the next rebuild
+      }
+    }());
+    return null;
+  }
+
+  /// Saves [jpeg] as the signed-in user's profile photo.
+  Future<void> uploadProfilePhoto(Uint8List jpeg) async {
+    if (jpeg.length > maxPhotoBytes) {
+      throw AuthException('That photo is too large. Please pick another one.');
+    }
+    final user = me;
+    final version = DateTime.now().millisecondsSinceEpoch;
+    try {
+      await _photoDoc(user.id)
+          .set({'image': Blob(jpeg), 'updatedAt': Timestamp.now()})
+          .timeout(const Duration(seconds: 30));
+      await _usersCol
+          .doc(user.id)
+          .update({'photoVersion': version})
+          .timeout(const Duration(seconds: 30));
+    } on FirebaseException catch (e) {
+      throw AuthException(_serverMessage(e));
+    } on TimeoutException {
+      throw AuthException(
+        'Upload timed out. Check your connection and try again.',
+      );
+    }
+    _photos['${user.id}@$version'] = jpeg;
+    user.photoVersion = version;
+    notifyListeners();
+  }
+
+  Future<void> removeProfilePhoto() async {
+    final user = me;
+    user.photoVersion = null;
+    notifyListeners();
+    _send(_usersCol.doc(user.id).update({'photoVersion': null}));
+    _send(_photoDoc(user.id).delete());
   }
 
   // --------------------------------------------------------------- users
@@ -704,6 +778,10 @@ class AppScope extends InheritedNotifier<AppState> {
     assert(scope != null, 'AppScope is missing above this widget');
     return scope!.notifier!;
   }
+
+  /// Like [of], but null when there is no store above (e.g. in previews).
+  static AppState? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppScope>()?.notifier;
 
   /// Read without subscribing — for callbacks that only write.
   static AppState read(BuildContext context) {

@@ -37,6 +37,7 @@ dependencies:
   firebase_core: ^4.12.0
   firebase_auth: 6.5.0 # 6.5.1+ needs a newer firebase_core than cloud_firestore 6.6 allows
   cloud_firestore: ">=6.6.0 <6.7.0" # newest that fake_cloud_firestore (tests) supports
+  image_picker: ^1.2.2
 
 dev_dependencies:
   flutter_test:

@@ -60,40 +60,42 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _forgotPassword() async {
     final email = TextEditingController(text: _emailCtrl.text.trim());
-    final sent = await showDialog<bool>(
+    final address = await showDialog<String>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Reset your password'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'We will send a reset link to the email on your account.',
-              style: TextStyle(fontSize: 13.5, color: AppColors.textMuted),
+      builder: (dialogContext) => DisposeWhenGone(
+        controllers: [email],
+        child: AlertDialog(
+          title: const Text('Reset your password'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'We will send a reset link to the email on your account.',
+                style: TextStyle(fontSize: 13.5, color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: email,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(hintText: 'you@example.com'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('Cancel'),
             ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: email,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(hintText: 'you@example.com'),
+            TextButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(email.text.trim()),
+              child: const Text('Send link'),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Send link'),
-          ),
-        ],
       ),
     );
-    final address = email.text.trim();
-    email.dispose();
-    if (sent != true || !mounted) return;
+    if (address == null || !mounted) return;
     if (!address.contains('@')) {
       showAppSnack(context, 'Enter the email address on your account.');
       return;

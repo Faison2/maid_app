@@ -167,85 +167,87 @@ class EmployerProfileScreen extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
       ),
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (sheetContext, setSheetState) => Padding(
-          padding: EdgeInsets.only(
-            left: 20,
-            right: 20,
-            top: 20,
-            bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
-          ),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Edit profile',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.textDark,
+      builder: (sheetContext) => DisposeWhenGone(
+        controllers: [name, phone, city, bio],
+        child: StatefulBuilder(
+          builder: (sheetContext, setSheetState) => Padding(
+            padding: EdgeInsets.only(
+              left: 20,
+              right: 20,
+              top: 20,
+              bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Edit profile',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.textDark,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 18),
-                const FieldLabel('Name'),
-                TextField(controller: name),
-                const SizedBox(height: 14),
-                const FieldLabel('Phone'),
-                TextField(controller: phone, keyboardType: TextInputType.phone),
-                const SizedBox(height: 14),
-                const FieldLabel('City'),
-                TextField(controller: city),
-                const SizedBox(height: 18),
-                const FieldLabel('Household type'),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final option in Options.householdTypes)
-                      SelectChip(
-                        label: option,
-                        selected: household == option,
-                        onTap: () => setSheetState(() => household = option),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 18),
-                const FieldLabel('Help you usually need'),
-                ChipGroup(
-                  options: Options.skills,
-                  selected: needs,
-                  onChanged: () => setSheetState(() {}),
-                ),
-                const SizedBox(height: 18),
-                const FieldLabel('About your home'),
-                TextField(controller: bio, maxLines: 3, maxLength: 240),
-                const SizedBox(height: 8),
-                ElevatedButton(
-                  onPressed: () {
-                    state.updateProfile((user) {
-                      user.name = name.text.trim();
-                      user.phone = phone.text.trim();
-                      user.city = city.text.trim();
-                      user.bio = bio.text.trim();
-                      user.householdType = household;
-                      user.skills = needs.toList();
-                    });
-                    Navigator.of(sheetContext).pop();
-                  },
-                  child: const Text('SAVE CHANGES'),
-                ),
-              ],
+                  const SizedBox(height: 18),
+                  const FieldLabel('Name'),
+                  TextField(controller: name),
+                  const SizedBox(height: 14),
+                  const FieldLabel('Phone'),
+                  TextField(
+                    controller: phone,
+                    keyboardType: TextInputType.phone,
+                  ),
+                  const SizedBox(height: 14),
+                  const FieldLabel('City'),
+                  TextField(controller: city),
+                  const SizedBox(height: 18),
+                  const FieldLabel('Household type'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final option in Options.householdTypes)
+                        SelectChip(
+                          label: option,
+                          selected: household == option,
+                          onTap: () => setSheetState(() => household = option),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  const FieldLabel('Help you usually need'),
+                  ChipGroup(
+                    options: Options.skills,
+                    selected: needs,
+                    onChanged: () => setSheetState(() {}),
+                  ),
+                  const SizedBox(height: 18),
+                  const FieldLabel('About your home'),
+                  TextField(controller: bio, maxLines: 3, maxLength: 240),
+                  const SizedBox(height: 8),
+                  ElevatedButton(
+                    onPressed: () {
+                      state.updateProfile((user) {
+                        user.name = name.text.trim();
+                        user.phone = phone.text.trim();
+                        user.city = city.text.trim();
+                        user.bio = bio.text.trim();
+                        user.householdType = household;
+                        user.skills = needs.toList();
+                      });
+                      Navigator.of(sheetContext).pop();
+                    },
+                    child: const Text('SAVE CHANGES'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
-
-    for (final c in [name, phone, city, bio]) {
-      c.dispose();
-    }
   }
 
   Future<void> _confirmLogout(BuildContext context, AppState state) async {

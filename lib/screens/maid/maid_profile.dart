@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../data/app_state.dart';
 import '../../main.dart';
 import '../../models/application.dart';
+import '../../widgets/profile_photo.dart';
 import '../../widgets/ui.dart';
 import '../welcome/role_select.dart';
 import 'edit_maid_profile.dart';
@@ -29,7 +30,7 @@ class MaidProfileScreen extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  AppAvatar(user: me, size: 64, border: true),
+                  const EditableProfilePhoto(size: 64),
                   const SizedBox(width: 14),
                   Expanded(
                     child: Column(
