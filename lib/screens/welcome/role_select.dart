@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../data/app_state.dart';
 import '../../main.dart';
 import '../../widgets/photo_background.dart';
 import '../../models/user.dart';
+import '../home_gate.dart';
 import '../login/login.dart';
 
 /// First screen after the splash: the user says whether they are here to
@@ -13,6 +15,20 @@ class RoleSelectScreen extends StatelessWidget {
 
   void _choose(BuildContext context, UserRole role) {
     HapticFeedback.selectionClick();
+    final state = AppScope.read(context);
+    final user = state.currentUser;
+
+    // Still signed in from last time with this role: skip the login.
+    if (user != null && user.role == role) {
+      Navigator.of(context).pushAndRemoveUntil(
+        MaterialPageRoute(builder: (_) => const HomeGate()),
+        (route) => false,
+      );
+      return;
+    }
+    // Signed in, but as the other role: sign out so they can log in fresh.
+    if (user != null) state.logOut();
+
     Navigator.of(
       context,
     ).push(MaterialPageRoute(builder: (_) => LoginScreen(role: role)));

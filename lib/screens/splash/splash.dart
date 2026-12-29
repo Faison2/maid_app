@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import '../../main.dart';
 import '../../widgets/photo_background.dart';
 import '../../data/app_state.dart';
-import '../home_gate.dart';
+import '../welcome/role_select.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -81,14 +81,15 @@ class _SplashScreenState extends State<SplashScreen>
   }
 
   /// Leaves once the animation has played and the saved session is checked.
-  /// [HomeGate] shows login when nobody is signed in.
+  /// Every launch continues to the maid / employer choice; a session that
+  /// was restored is picked up there.
   void _goNext() {
     if (!mounted || !_timerDone || _signedIn == null) return;
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 600),
         pageBuilder: (context, animation, secondaryAnimation) =>
-            const HomeGate(),
+            const RoleSelectScreen(),
         transitionsBuilder: (context, animation, secondaryAnimation, child) =>
             FadeTransition(opacity: animation, child: child),
       ),
